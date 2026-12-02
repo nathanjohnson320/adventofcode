@@ -1,0 +1,122 @@
+module Day2 exposing
+    ( distance
+    , examples
+    , maximumDistance
+    , part1
+    , part1Input
+    , part2
+    , part2Examples
+    )
+
+import Debug
+import List
+import String
+
+part1 : Int
+part1 =
+    let
+        result =
+            distance part1Input
+    in
+    Debug.inspect "DAY2 P1" result
+
+part2 : Int
+part2 =
+    let
+        result =
+            maximumDistance part1Input
+    in
+    Debug.inspect "DAY2 P2" result
+
+distance : String -> Int
+distance program =
+    program
+        |> String.foldl step (0, 0)
+        |> Tuple.second
+
+step : Char -> (Int, Int) -> (Int, Int)
+step char (current, total) =
+    case colorIndex char of
+        Just target ->
+            (target, total + modBy 6 (target - current + 5) + 1)
+
+        Nothing ->
+            (current, total)
+
+maximumDistance : String -> Int
+maximumDistance program =
+    let
+        counts =
+            program
+                |> String.toList
+                |> List.filterMap colorIndex
+                |> List.frequencies
+
+        total =
+            counts
+                |> List.map Tuple.second
+                |> List.sum
+
+        colors =
+            List.map Tuple.first counts
+    in
+    6 * total - minimumWaste 0 colors
+
+minimumWaste : Int -> List Int -> Int
+minimumWaste current remaining =
+    case remaining of
+        [] ->
+            0
+
+        _ ->
+            remaining
+                |> List.permutations
+                |> List.map (wasteFrom current)
+                |> List.minimum
+                |> Maybe.withDefault 0
+
+wasteFrom : Int -> List Int -> Int
+wasteFrom start colors =
+    colors
+        |> List.foldl (\color (previous, waste) -> (color, waste + modBy 6 (previous - color))) (start, 0)
+        |> Tuple.second
+
+colorIndex : Char -> Maybe Int
+colorIndex char =
+    case char of
+        'r' ->
+            Just 0
+
+        'o' ->
+            Just 1
+
+        'y' ->
+            Just 2
+
+        'g' ->
+            Just 3
+
+        'b' ->
+            Just 4
+
+        'v' ->
+            Just 5
+
+        _ ->
+            Nothing
+
+examples : List (String, Int)
+examples =
+    [ ("obbvb", 16), ("roygbv", 11), ("vbgyor", 30), ("vvvvvv", 35) ]
+
+part2Examples : List (String, Int)
+part2Examples =
+    [ ("rybryb", 32)
+    , ("vrvbvg", 33)
+    , ("groovyyoyo", 55)
+    , ("roygbvroygbvroygbv", 103)
+    ]
+
+part1Input : String
+part1Input =
+    """robvbvoovbrbrrgbovgbgorgobobgogobbbrrboovrrorrrrrbgrgorbrvororbroobbbooovogrbogbrbbgrborovvooooboorbbbrbbbrbvbvobbbbbbrroogrobvvrbbbrogrbvrborrvvrobbbgbgbororrrvorrvbbbobbrvvogboroobborroogrbbbogoborborbrvrbovboovbvoobobgvbvgrobbrrborrvooovgbrrvobbbooobrrovovvbrovovrrboooroobrrbboboogogvroorborvbrorovrboooroborvrvrobbboobvooovbborvrovbooobbvoobbrobrvvovrbgrobrbrobobrbvorvrogbgvovbbgvroogbogbvrobvooggbooooooororggrbrbbrovvobvogobgoororogbrobboobrgrgoobrrorrorogbrrrvrbrbrrrrrvrrbvorborgrrrrorbvbbrbogovboooooggbooorbogrorobrgvrroogororororgggrbovoggoogbbobbgvrbobgrbvorgbrvogggrorrogrrvogorvrovogoobvobvbvvbbvgbogoobbbobgbrrobrbvboboobbvvbrgrgboorggbroovvgbbbrobovbgboobgrbrbrovrbgoobrbbgooborgbobrrvbrgvboobrorgooroovrobbrbobbobbvoobobbobgbvoobobborogrbgoooobbbbbgobborggrvboorrvvvoobovgrobvbrbobvvgobbvobvrvbbrrgboogvboobbobvbogvrobobogrgborobbbbrobrbbboogrbrgobrorbgbvvgobrrorbobbgbvogoborbvgvvbbbvorgrrorborobboborbbboorvoovvbrbgbrobrrobrogvvoorroboobrrbrrgrgvvrrvbvroroobbrorboogrrgorvboobrvgbobbvbgvvbrvoooboovr"""
