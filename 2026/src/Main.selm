@@ -1,0 +1,7 @@
+module Main exposing (main)
+
+import Day1
+
+main : Int
+main =
+    Day1.part2

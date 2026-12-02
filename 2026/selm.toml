@@ -1,0 +1,3 @@
+name = "2026"
+target = "erlang"
+source-directories = ["src"]
