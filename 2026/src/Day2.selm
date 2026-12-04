@@ -20,6 +20,7 @@ part1 =
     in
     Debug.inspect "DAY2 P1" result
 
+
 part2 : Int
 part2 =
     let
