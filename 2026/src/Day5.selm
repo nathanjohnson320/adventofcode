@@ -1,0 +1,243 @@
+module Day5 exposing
+    ( Button(..)
+    , applyButton
+    , exampleButtons
+    , exampleResult
+    , parseButtons
+    , part1
+    , part1Input
+    , part2
+    , part2ExampleResult
+    , reachableAllSum
+    , reachableSum
+    )
+
+import Debug
+import List
+import Set
+import String
+
+type Button
+    = Append Int
+    | Multiply Int
+    | Divide Int
+    | Replace Int Int
+    | Oct
+    | Backspace
+
+part1 : Int
+part1 =
+    let
+        _ =
+            Debug.inspect "DAY5 EXAMPLE (expected, actual, ok)" exampleResult
+
+        result =
+            reachableSum (parseButtons part1Input)
+    in
+    Debug.inspect "DAY5 P1" result
+
+part2 : Int
+part2 =
+    let
+        _ =
+            Debug.inspect "DAY5 PART2 EXAMPLE (expected, actual, ok)" part2ExampleResult
+
+        result =
+            reachableAllSum (parseButtons part1Input)
+    in
+    Debug.inspect "DAY5 P2" result
+
+reachableNumbers : List Button -> List Int
+reachableNumbers buttons =
+    let
+        firstPress =
+            valuesAfterOnePress [ 0 ] buttons
+
+        secondPress =
+            valuesAfterOnePress firstPress buttons
+
+        thirdPress =
+            valuesAfterOnePress secondPress buttons
+    in
+    List.concat [ [ 0 ], firstPress, secondPress, thirdPress ]
+        |> Set.fromList
+        |> Set.toList
+
+reachableSum : List Button -> Int
+reachableSum buttons =
+    reachableNumbers buttons
+        |> List.sum
+
+reachableAllSum : List Button -> Int
+reachableAllSum buttons =
+    reachableAll buttons
+        |> List.sum
+
+reachableAll : List Button -> List Int
+reachableAll buttons =
+    collect [ 0 ] (Set.fromList [ 0 ]) buttons
+
+collect : List Int -> Set Int -> List Button -> List Int
+collect frontier visited buttons =
+    let
+        nextValues =
+            frontier
+                |> List.concatMap (\value -> List.filterMap (\button -> stepButton button value) buttons)
+                |> Set.fromList
+
+        newValues =
+            Set.diff nextValues visited
+    in
+    if Set.isEmpty newValues then
+        Set.toList visited
+
+    else
+        collect (Set.toList newValues) (Set.union visited newValues) buttons
+
+stepButton : Button -> Int -> Maybe Int
+stepButton button value =
+    let
+        next =
+            applyButton button value
+    in
+    if next < 10000 then
+        Just next
+
+    else
+        Nothing
+
+valuesAfterOnePress : List Int -> List Button -> List Int
+valuesAfterOnePress values buttons =
+    List.concatMap (\value -> List.map (\button -> applyButton button value) buttons) (unique values)
+
+unique : List Int -> List Int
+unique values =
+    values
+        |> Set.fromList
+        |> Set.toList
+
+applyButton : Button -> Int -> Int
+applyButton button value =
+    case button of
+        Append a ->
+            if value == 0 then
+                a
+
+            else
+                String.concat [ String.fromInt value, String.fromInt a ]
+                    |> String.toInt
+                    |> Maybe.withDefault value
+
+        Multiply a ->
+            value * a
+
+        Divide a ->
+            value // a
+
+        Replace a b ->
+            String.replace (String.fromInt a) (String.fromInt b) (String.fromInt value)
+                |> String.toInt
+                |> Maybe.withDefault value
+
+        Oct ->
+            value
+                |> octalDigits
+                |> List.foldl (\digit acc -> acc * 10 + digit) 0
+
+        Backspace ->
+            if value < 10 then
+                0
+
+            else
+                value // 10
+
+octalDigits : Int -> List Int
+octalDigits value =
+    if value == 0 then
+        [ 0 ]
+
+    else
+        octalDigitsGo value []
+
+octalDigitsGo : Int -> List Int -> List Int
+octalDigitsGo value acc =
+    if value == 0 then
+        acc
+
+    else
+        octalDigitsGo (value // 8) (modBy 8 value :: acc)
+
+parseButtons : String -> List Button
+parseButtons input =
+    input
+        |> String.split "]"
+        |> List.map String.trim
+        |> List.filterMap parseBracketToken
+
+parseBracketToken : String -> Maybe Button
+parseBracketToken token =
+    if String.startsWith "[" token then
+        Just (parseButton (String.dropLeft 1 token))
+
+    else
+        Nothing
+
+parseButton : String -> Button
+parseButton token =
+    if token == "oct" then
+        Oct
+
+    else if token == "bksp" then
+        Backspace
+
+    else if String.startsWith "*" token then
+        Multiply (parseNumber (String.dropLeft 1 token))
+
+    else if String.startsWith "/" token then
+        Divide (parseNumber (String.dropLeft 1 token))
+
+    else if String.contains "->" token then
+        parseReplace token
+
+    else
+        Append (parseNumber token)
+
+parseReplace : String -> Button
+parseReplace token =
+    case String.split "->" token of
+        from :: to :: [] ->
+            Replace (parseNumber from) (parseNumber to)
+
+        _ ->
+            Append (parseNumber token)
+
+parseNumber : String -> Int
+parseNumber text =
+    text
+        |> String.trim
+        |> String.toInt
+        |> Maybe.withDefault 0
+
+exampleButtons : String
+exampleButtons =
+    "[9] [*9] [/2] [1->9] [oct] [bksp]"
+
+exampleResult : (Int, Int, Bool)
+exampleResult =
+    let
+        actual =
+            reachableSum (parseButtons exampleButtons)
+    in
+    (4268, actual, 4268 == actual)
+
+part2ExampleResult : (Int, Int, Bool)
+part2ExampleResult =
+    let
+        actual =
+            reachableAllSum (parseButtons exampleButtons)
+    in
+    (35332647, actual, 35332647 == actual)
+
+part1Input : String
+part1Input =
+    "[0->7] [/2] [1] [*8] [1->9] [oct] [*7] [bksp] [3]"
