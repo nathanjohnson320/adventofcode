@@ -1,0 +1,172 @@
+module Day8 exposing
+    ( charAt
+    , exampleInput
+    , exampleResult
+    , part1
+    , part1Input
+    , part2
+    , part2ExampleResult
+    , passwordFrom
+    , parseInput
+    )
+
+import Debug
+import List
+import Maybe
+import String
+
+part1 : String
+part1 =
+    let
+        _ =
+            Debug.inspect "DAY8 EXAMPLE (expected, actual, ok)" exampleResult
+    in
+    Debug.inspect "DAY8 P1" (solve 0)
+
+part2 : String
+part2 =
+    let
+        _ =
+            Debug.inspect "DAY8 PART2 EXAMPLE (expected, actual, ok)" part2ExampleResult
+    in
+    Debug.inspect "DAY8 P2" (solve 100000000000000)
+
+solve : Int -> String
+solve offset =
+    case parseInput part1Input of
+        Just (seed, start, length) ->
+            passwordFrom seed (start + offset) length
+
+        Nothing ->
+            ""
+
+passwordFrom : String -> Int -> Int -> String
+passwordFrom seed start length =
+    List.range start (start + length - 1)
+        |> List.map (charAt seed)
+        |> String.fromList
+
+charAt : String -> Int -> Char
+charAt seed position =
+    let
+        size =
+            String.length seed
+    in
+    locate size seed position
+
+locate : Int -> String -> Int -> Char
+locate size seed position =
+    if position <= size then
+        Maybe.withDefault ' '
+            (List.head
+                (String.dropLeft (position - 1) seed
+                     |> String.toList))
+
+    else
+        let
+            step =
+                stepFor size position
+
+            previousLength =
+                size + (step - 1) * step // 2
+
+            offsetInStep =
+                position - previousLength
+
+            source =
+                2 * step - offsetInStep
+        in
+        locate size seed source
+
+stepFor : Int -> Int -> Int
+stepFor size position =
+    search 1 (position - size) (position - size)
+
+search : Int -> Int -> Int -> Int
+search low high target =
+    if low >= high then
+        low
+
+    else
+        let
+            middle =
+                (low + high) // 2
+        in
+        if middle * (middle + 1) // 2 >= target then
+            search low middle target
+
+        else
+            search (middle + 1) high target
+
+parseInput : String -> Maybe (String, Int, Int)
+parseInput input =
+    let
+        lines =
+            input
+                |> String.trim
+                |> String.split "\n"
+                |> List.map String.trim
+                |> List.filter (\line -> String.length line > 0)
+
+        seed =
+            lines
+                |> List.filterMap (valueAfter "Seed:")
+                |> List.head
+
+        start =
+            lines
+                |> List.filterMap (intAfter "Password start:")
+                |> List.head
+
+        length =
+            lines
+                |> List.filterMap (intAfter "Password length:")
+                |> List.head
+    in
+    case (seed, start, length) of
+        (Just s, Just a, Just b) ->
+            Just (s, a, b)
+
+        _ ->
+            Nothing
+
+valueAfter : String -> String -> Maybe String
+valueAfter prefix line =
+    if String.startsWith prefix line then
+        Just (String.trim (String.dropLeft (String.length prefix) line))
+
+    else
+        Nothing
+
+intAfter : String -> String -> Maybe Int
+intAfter prefix line =
+    valueAfter prefix line
+        |> Maybe.andThen String.toInt
+
+exampleInput : String
+exampleInput =
+    """
+    Seed: abcde
+    Password start: 60
+    Password length: 8
+    """
+
+exampleResult : (String, String, Bool)
+exampleResult =
+    ("dceacbed", passwordFrom "abcde" 60 8, passwordFrom "abcde" 60 8 == "dceacbed")
+
+part2ExampleResult : (String, String, Bool)
+part2ExampleResult =
+    let
+        actual =
+            passwordFrom "abcde" (60 + 100000000000000) 8
+    in
+    ("edebcaac", actual, actual == "edebcaac")
+
+part1Input : String
+part1Input =
+    """
+    Seed: bdmwrvhq
+    Password start: 1514
+    Password length: 16
+    """

@@ -1,7 +1,7 @@
 module Main exposing (main)
 
-import Day7
+import Day8
 
-main : (Int, Int)
+main : String
 main =
-    Day7.part2
+    Day8.part2
