@@ -1,0 +1,705 @@
+module Day9 exposing
+    ( exampleInput
+    , exampleResult
+    , exampleResult2
+    , exampleResult3
+    , fullExampleResult
+    , fullExampleResult2
+    , fullRepaired
+    , part1
+    , part1Input
+    , part2
+    , repaired
+    , solve
+    , solveFull
+    )
+
+import Day9Input
+import Debug
+import Dict exposing (Dict)
+import List
+import Maybe
+import String
+import Tuple
+
+type Dir
+    = Up
+    | Down
+    | Left
+    | Right
+
+type alias Board =
+    { rows : Int
+    , cols : Int
+    , cells : Dict Int Char
+    }
+
+type alias SolveState =
+    { board : Board
+    , parent : Dict Int Int
+    , sizes : Dict Int Int
+    }
+
+key : Int -> Int -> Int
+key r c =
+    r * 1000 + c
+
+allDirs : List Dir
+allDirs =
+    [ Up, Down, Left, Right ]
+
+traceChars : List Char
+traceChars =
+    [ '|', '-', 'F', '7', 'L', 'J' ]
+
+opposite : Dir -> Dir
+opposite dir =
+    case dir of
+        Up ->
+            Down
+
+        Down ->
+            Up
+
+        Left ->
+            Right
+
+        Right ->
+            Left
+
+delta : Dir -> (Int, Int)
+delta dir =
+    case dir of
+        Up ->
+            (-1, 0)
+
+        Down ->
+            (1, 0)
+
+        Left ->
+            (0, -1)
+
+        Right ->
+            (0, 1)
+
+connections : Char -> List Dir
+connections tile =
+    case tile of
+        '|' ->
+            [ Up, Down ]
+
+        '-' ->
+            [ Left, Right ]
+
+        'F' ->
+            [ Down, Right ]
+
+        '7' ->
+            [ Down, Left ]
+
+        'L' ->
+            [ Up, Right ]
+
+        'J' ->
+            [ Up, Left ]
+
+        _ ->
+            []
+
+has : Dir -> List Dir -> Bool
+has =
+    List.member
+
+shapeFor : List Dir -> Char
+shapeFor dirs =
+    if has Up dirs && has Down dirs then
+        '|'
+
+    else if has Left dirs && has Right dirs then
+        '-'
+
+    else if has Down dirs && has Right dirs then
+        'F'
+
+    else if has Down dirs && has Left dirs then
+        '7'
+
+    else if has Up dirs && has Right dirs then
+        'L'
+
+    else if has Up dirs && has Left dirs then
+        'J'
+
+    else
+        '.'
+
+part1 : Int
+part1 =
+    let
+        _ =
+            Debug.inspect "DAY9 EXAMPLE (expected, actual, ok)" exampleResult
+
+        _ =
+            Debug.inspect "DAY9 EXAMPLE2 (expected, actual, ok)" exampleResult2
+
+        _ =
+            Debug.inspect "DAY9 EXAMPLE3 (expected, actual, ok)" exampleResult3
+
+        result =
+            solve part1Input
+    in
+    Debug.inspect "DAY9 P1" result
+
+part2 : Int
+part2 =
+    let
+        _ =
+            Debug.inspect "DAY9 FULL EXAMPLE (expected, actual, ok)" fullExampleResult
+
+        _ =
+            Debug.inspect "DAY9 FULL EXAMPLE2 (expected, actual, ok)" fullExampleResult2
+
+        result =
+            solveFull part1Input
+    in
+    Debug.inspect "DAY9 P2" result
+
+parseInput : String -> Board
+parseInput input =
+    let
+        lines =
+            input
+                |> String.trim
+                |> String.split "\n"
+                |> List.map String.trim
+                |> List.filter (\line -> String.length line > 0)
+    in
+    { rows = List.length lines
+    , cols =
+        lines
+            |> List.head
+            |> Maybe.withDefault ""
+            |> String.length
+    , cells =
+        lines
+            |> List.indexedMap
+                (\r line ->
+                    line
+                        |> String.toList
+                        |> List.indexedMap (\c ch -> (key r c, ch))
+                )
+            |> List.concat
+            |> Dict.fromList
+    }
+
+solve : String -> Int
+solve input =
+    input
+        |> parseInput
+        |> repair
+        |> totalTime
+
+solveFull : String -> Int
+solveFull input =
+    input
+        |> parseInput
+        |> repair
+        |> repairFull
+        |> totalTime
+
+boardToString : Board -> String
+boardToString board =
+    List.range 0 (board.rows - 1)
+        |> List.map
+            (\r ->
+                List.range 0 (board.cols - 1)
+                    |> List.map (\c -> tileAt board r c)
+                    |> String.fromList
+            )
+        |> String.join "\n"
+
+repaired : String -> String
+repaired input =
+    input
+        |> parseInput
+        |> repair
+        |> boardToString
+
+fullRepaired : String -> String
+fullRepaired input =
+    input
+        |> parseInput
+        |> repair
+        |> repairFull
+        |> boardToString
+
+tileAt : Board -> Int -> Int -> Char
+tileAt board r c =
+    Maybe.withDefault ' ' (Dict.get (key r c) board.cells)
+
+setCell : Board -> Int -> Char -> Board
+setCell board pos ch =
+    { board | cells = Dict.insert pos ch board.cells }
+
+neighborKey : Board -> Int -> Dir -> Maybe Int
+neighborKey board pos dir =
+    let
+        r =
+            pos // 1000
+
+        c =
+            modBy 1000 pos
+
+        (dr, dc) =
+            delta dir
+
+        nr =
+            r + dr
+
+        nc =
+            c + dc
+    in
+    if nr < 0 || nr >= board.rows || nc < 0 || nc >= board.cols then
+        Nothing
+
+    else
+        Just (key nr nc)
+
+isForced : Board -> Int -> Int -> Dir -> Bool
+isForced board r c dir =
+    let
+        (dr, dc) =
+            delta dir
+
+        tile =
+            tileAt board (r + dr) (c + dc)
+    in
+    tile /= '#' && tile /= '.' && tile /= ' ' && has (opposite dir) (connections tile)
+
+isPossible : Board -> Int -> Int -> Dir -> Bool
+isPossible board r c dir =
+    let
+        (dr, dc) =
+            delta dir
+    in
+    tileAt board (r + dr) (c + dc) == '.'
+
+deduceTile : Board -> Int -> Int -> Maybe Char
+deduceTile board r c =
+    let
+        forced =
+            List.filter (isForced board r c) allDirs
+
+        possible =
+            List.filter (isPossible board r c) allDirs
+
+        candidates =
+            forced ++ possible
+    in
+    if List.length forced == 2 then
+        Just (shapeFor forced)
+
+    else if List.length candidates == 2 then
+        Just (shapeFor candidates)
+
+    else
+        Nothing
+
+scan : Board -> Int -> Int -> (Dict Int Char, Bool)
+scan board r c =
+    if r >= board.rows then
+        (board.cells, False)
+
+    else if c >= board.cols then
+        scan board (r + 1) 0
+
+    else if tileAt board r c /= '.' then
+        scan board r (c + 1)
+
+    else
+        case deduceTile board r c of
+            Nothing ->
+                scan board r (c + 1)
+
+            Just ch ->
+                let
+                    updated =
+                        { board | cells = Dict.insert (key r c) ch board.cells }
+
+                    (cells, _) =
+                        scan updated r (c + 1)
+                in
+                (cells, True)
+
+repair : Board -> Board
+repair board =
+    let
+        (cells, changed) =
+            scan board 0 0
+
+        updated =
+            { board | cells = cells }
+    in
+    if changed then
+        repair updated
+
+    else
+        updated
+
+find : Dict Int Int -> Int -> Int
+find parent x =
+    case Dict.get x parent of
+        Just p ->
+            if p == x then
+                x
+
+            else
+                find parent p
+
+        Nothing ->
+            x
+
+union : Dict Int Int -> Dict Int Int -> Int -> Int -> (Dict Int Int, Dict Int Int)
+union parent sizes a b =
+    let
+        ra =
+            find parent a
+
+        rb =
+            find parent b
+    in
+    if ra == rb then
+        (parent, sizes)
+
+    else
+        let
+            sa =
+                Maybe.withDefault 1 (Dict.get ra sizes)
+
+            sb =
+                Maybe.withDefault 1 (Dict.get rb sizes)
+        in
+        if sa >= sb then
+            (Dict.insert rb ra parent, Dict.insert ra (sa + sb) (Dict.remove rb sizes))
+
+        else
+            (Dict.insert ra rb parent, Dict.insert rb (sa + sb) (Dict.remove ra sizes))
+
+initUnion : Board -> (Dict Int Int, Dict Int Int)
+initUnion board =
+    let
+        ids =
+            Dict.keys board.cells
+
+        parent0 =
+            Dict.fromList (List.map (\k -> (k, k)) ids)
+
+        sizes0 =
+            Dict.fromList (List.map (\k -> (k, 1)) ids)
+
+        link dir pos acc =
+            case neighborKey board pos dir of
+                Just nk ->
+                    let
+                        (p, s) =
+                            acc
+                    in
+                    union p s pos nk
+
+                Nothing ->
+                    acc
+
+        addCell entry acc =
+            case entry of
+                (pos, tile) ->
+                    if List.member tile traceChars then
+                        List.foldl (\dir inner -> link dir pos inner) acc (connections tile)
+
+                    else
+                        acc
+    in
+    List.foldl addCell (parent0, sizes0) (Dict.toList board.cells)
+
+safeNew : Dict Int Int -> Dict Int Int -> Int -> Board -> Int -> Dir -> Bool
+safeNew parent sizes n board pos dir =
+    case neighborKey board pos dir of
+        Nothing ->
+            False
+
+        Just nk ->
+            let
+                rp =
+                    find parent pos
+
+                rk =
+                    find parent nk
+
+                compSize =
+                    Maybe.withDefault 1 (Dict.get rp sizes)
+            in
+            rp /= rk || compSize == n
+
+deduceFull : Int -> Board -> Dict Int Int -> Dict Int Int -> Int -> Maybe (Char, Dict Int Int, Dict Int Int)
+deduceFull n board parent sizes pos =
+    let
+        classify dir acc =
+            let
+                forced =
+                    Tuple.first acc
+
+                impossible =
+                    Tuple.second acc
+            in
+            case neighborKey board pos dir of
+                Nothing ->
+                    (forced, dir :: impossible)
+
+                Just nk ->
+                    case Dict.get nk board.cells of
+                        Just '#' ->
+                            (forced, dir :: impossible)
+
+                        Just '.' ->
+                            acc
+
+                        Just tile ->
+                            if has (opposite dir) (connections tile) then
+                                (dir :: forced, impossible)
+
+                            else
+                                (forced, dir :: impossible)
+
+                        Nothing ->
+                            (forced, dir :: impossible)
+
+        (forced, impossible) =
+            List.foldl classify ([], []) allDirs
+
+        link dir acc =
+            case neighborKey board pos dir of
+                Just nk ->
+                    let
+                        (p, s) =
+                            acc
+                    in
+                    union p s pos nk
+
+                Nothing ->
+                    acc
+
+        (parent2, sizes2) =
+            List.foldl link (parent, sizes) forced
+
+        valid shape =
+            let
+                dirs =
+                    connections shape
+            in
+            List.all (\d -> has d dirs) forced && List.all (\d -> not (has d impossible)) dirs && List.all (\d -> safeNew parent2 sizes2 n board pos d) (List.filter (\d -> not (has d forced)) dirs)
+
+        candidates =
+            List.filter valid traceChars
+    in
+    case candidates of
+        shape :: [] ->
+            let
+                (parent3, sizes3) =
+                    List.foldl link (parent2, sizes2) (connections shape)
+            in
+            Just (shape, parent3, sizes3)
+
+        _ ->
+            Nothing
+
+repairFullPass : SolveState -> (SolveState, Bool)
+repairFullPass state =
+    let
+        n =
+            state.board.cells
+                |> Dict.values
+                |> List.filter (\tile -> tile /= '#')
+                |> List.length
+    in
+    List.foldl
+        (\(pos, tile) acc ->
+            let
+                (st, _) =
+                    acc
+            in
+            if tile /= '.' then
+                acc
+
+            else
+                case deduceFull n st.board st.parent st.sizes pos of
+                    Just (shape, p, s) ->
+                        ({ st | board = setCell st.board pos shape, parent = p, sizes = s }, True)
+
+                    Nothing ->
+                        acc
+        )
+        (state, False)
+        (Dict.toList state.board.cells)
+
+loopFull : SolveState -> Board
+loopFull state =
+    let
+        (next, changed) =
+            repairFullPass state
+    in
+    if changed then
+        loopFull next
+
+    else
+        next.board
+
+repairFull : Board -> Board
+repairFull board =
+    let
+        (parent, sizes) =
+            initUnion board
+    in
+    loopFull { board = board, parent = parent, sizes = sizes }
+
+baseTime : Char -> Int
+baseTime tile =
+    case tile of
+        '|' ->
+            2
+
+        '-' ->
+            3
+
+        'F' ->
+            5
+
+        '7' ->
+            7
+
+        'L' ->
+            11
+
+        'J' ->
+            13
+
+        _ ->
+            0
+
+printTime : Int -> Int -> Char -> Int
+printTime r c tile =
+    baseTime tile * (1 + r + 1000 * c)
+
+totalTime : Board -> Int
+totalTime board =
+    board.cells
+        |> Dict.toList
+        |> List.map (\(pos, tile) -> printTime (pos // 1000) (modBy 1000 pos) tile)
+        |> List.sum
+
+exampleInput : String
+exampleInput =
+    """...#..
+......
+F...F.
+L..7..
+......
+...#.."""
+
+exampleResult : (Int, Int, Bool)
+exampleResult =
+    let
+        expected =
+            290521
+
+        actual =
+            solve exampleInput
+    in
+    (expected, actual, actual == expected)
+
+exampleInput2 : String
+exampleInput2 =
+    """F-7
+|#|
+L-J"""
+
+exampleResult2 : (Int, Int, Bool)
+exampleResult2 =
+    let
+        expected =
+            50104
+
+        actual =
+            solve exampleInput2
+    in
+    (expected, actual, actual == expected)
+
+exampleInput3 : String
+exampleInput3 =
+    """..........
+.|.F..|...
+..|....-..
+...L.F-..J
+L...#...-.
+.....-...|
+..7#L..|..
+|.........
+..||..-.-.
+.........."""
+
+exampleResult3 : (Int, Int, Bool)
+exampleResult3 =
+    let
+        expected =
+            1853455
+
+        actual =
+            solve exampleInput3
+    in
+    (expected, actual, actual == expected)
+
+fullExampleInput : String
+fullExampleInput =
+    """F-7#F7
+L.....
+F..JF.
+L..7..
+F.....
+L-J#LJ"""
+
+fullExampleResult : (Int, Int, Bool)
+fullExampleResult =
+    let
+        expected =
+            662985
+
+        actual =
+            solveFull fullExampleInput
+    in
+    (expected, actual, actual == expected)
+
+fullExampleInput2 : String
+fullExampleInput2 =
+    """F7F-.....7
+|||F..|L..
+..||FJL-..
+...LJF-..J
+L..7#L..-7
+F..JF-.F7|
+|F7#L..|||
+|||F...JLJ
+||||..---7
+LJLJL----J"""
+
+fullExampleResult2 : (Int, Int, Bool)
+fullExampleResult2 =
+    let
+        expected =
+            2663193
+
+        actual =
+            solveFull fullExampleInput2
+    in
+    (expected, actual, actual == expected)
+
+part1Input : String
+part1Input =
+    Day9Input.input
