@@ -1,0 +1,925 @@
+module Day10 exposing
+    ( broadcastExampleResult
+    , broadcastExampleResult2
+    , broadcastExampleResult3
+    , exampleInput
+    , exampleResult
+    , exampleResult2
+    , exampleResult3
+    , fullBroadcastExampleResult
+    , fullExampleResult
+    , part1
+    , part2
+    , part1Input
+    , solve
+    , solveBroadcast
+    , solveRegion
+    )
+
+import Day10Input
+import Debug
+import Dict exposing (Dict)
+import List
+import Maybe
+import String
+
+type Dir
+    = Up
+    | Down
+    | Left
+    | Right
+
+type alias Region =
+    { rows : Int
+    , cols : Int
+    , cells : Dict Int Char
+    , robots : List Int
+    , shelters : List Int
+    }
+
+allDirs : List Dir
+allDirs =
+    [ Up, Down, Left, Right ]
+
+delta : Dir -> (Int, Int)
+delta dir =
+    case dir of
+        Up ->
+            (-1, 0)
+
+        Down ->
+            (1, 0)
+
+        Left ->
+            (0, -1)
+
+        Right ->
+            (0, 1)
+
+key : Int -> Int -> Int
+key r c =
+    r * 1000 + c
+
+isWalkable : Char -> Bool
+isWalkable tile =
+    tile == '.' || tile == '@' || tile == 'S'
+
+parseRegions : String -> List (List String)
+parseRegions input =
+    groupLines (List.map String.trim (String.split "\n" input)) [] []
+
+groupLines : List String -> List String -> List (List String) -> List (List String)
+groupLines remaining current groups =
+    case remaining of
+        [] ->
+            if List.isEmpty current then
+                List.reverse groups
+
+            else
+                List.reverse (List.reverse current :: groups)
+
+        line :: rest ->
+            if String.isEmpty line then
+                if List.isEmpty current then
+                    groupLines rest [] groups
+
+                else
+                    groupLines rest [] (List.reverse current :: groups)
+
+            else
+                groupLines rest (line :: current) groups
+
+parseRegion : List String -> Region
+parseRegion lines =
+    let
+        indexed =
+            lines
+                |> List.indexedMap
+                    (\r line ->
+                        line
+                            |> String.toList
+                            |> List.indexedMap (\c ch -> (r, c, ch))
+                    )
+                |> List.concat
+    in
+    { rows = List.length lines
+    , cols =
+        lines
+            |> List.head
+            |> Maybe.withDefault ""
+            |> String.length
+    , cells =
+        indexed
+            |> List.map (\(r, c, ch) -> (key r c, ch))
+            |> Dict.fromList
+    , robots =
+        indexed
+            |> List.filterMap
+                (\(r, c, ch) ->
+                    if ch == '@' then
+                        Just (key r c)
+
+                    else
+                        Nothing
+                )
+    , shelters =
+        indexed
+            |> List.filterMap
+                (\(r, c, ch) ->
+                    if ch == 'S' then
+                        Just (key r c)
+
+                    else
+                        Nothing
+                )
+    }
+
+bfs : Region -> Int -> Dict Int Int
+bfs region start =
+    bfsLoop region [ (start, 0) ] (Dict.singleton start 0)
+
+bfsLoop : Region -> List (Int, Int) -> Dict Int Int -> Dict Int Int
+bfsLoop region queue dist =
+    case queue of
+        [] ->
+            dist
+
+        (pos, d) :: rest ->
+            let
+                r =
+                    pos // 1000
+
+                c =
+                    modBy 1000 pos
+
+                neighbor dir =
+                    let
+                        (dr, dc) =
+                            delta dir
+
+                        nr =
+                            r + dr
+
+                        nc =
+                            c + dc
+                    in
+                    if nr < 0 || nr >= region.rows || nc < 0 || nc >= region.cols then
+                        Nothing
+
+                    else
+                        let
+                            nk =
+                                key nr nc
+                        in
+                        case Dict.get nk region.cells of
+                            Just tile ->
+                                if isWalkable tile && not (Dict.member nk dist) then
+                                    Just (nk, d + 1)
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+
+                next =
+                    List.filterMap neighbor allDirs
+
+                updated =
+                    List.foldl (\(nk, nd) acc -> Dict.insert nk nd acc) dist next
+            in
+            bfsLoop region (rest ++ next) updated
+
+distanceMatrix : Region -> List (List Int)
+distanceMatrix region =
+    List.map
+        (\robot ->
+            let
+                dists =
+                    bfs region robot
+            in
+            List.map (\shelter -> Maybe.withDefault 999999 (Dict.get shelter dists)) region.shelters
+        )
+        region.robots
+
+pow2 : Int -> Int
+pow2 n =
+    if n <= 0 then
+        1
+
+    else
+        2 * pow2 (n - 1)
+
+isBitSet : Int -> Int -> Bool
+isBitSet mask j =
+    modBy (pow2 (j + 1)) mask >= pow2 j
+
+assignmentCost : List (List Int) -> Int
+assignmentCost matrix =
+    let
+        n =
+            List.length matrix
+
+        (cost, _) =
+            assign n matrix 0 0 Dict.empty
+    in
+    cost
+
+assign : Int -> List (List Int) -> Int -> Int -> Dict (Int, Int) Int -> (Int, Dict (Int, Int) Int)
+assign n matrix i mask memo =
+    let
+        cacheKey =
+            (i, mask)
+    in
+    case Dict.get cacheKey memo of
+        Just cost ->
+            (cost, memo)
+
+        Nothing ->
+            if i >= n then
+                (0, Dict.insert cacheKey 0 memo)
+
+            else
+                let
+                    row =
+                        matrix
+                            |> List.drop i
+                            |> List.head
+                            |> Maybe.withDefault []
+
+                    shelterCount =
+                        List.length row
+
+                    tryShelter j acc =
+                        let
+                            (best, currentMemo) =
+                                acc
+                        in
+                        if isBitSet mask j then
+                            acc
+
+                        else
+                            let
+                                stepCost =
+                                    row
+                                        |> List.drop j
+                                        |> List.head
+                                        |> Maybe.withDefault 999999
+
+                                (restCost, newMemo) =
+                                    assign n matrix (i + 1) (mask + pow2 j) currentMemo
+
+                                total =
+                                    stepCost + restCost
+                            in
+                            (min best total, newMemo)
+
+                    (best, updatedMemo) =
+                        List.foldl tryShelter (999999, memo) (List.range 0 (shelterCount - 1))
+                in
+                (best, Dict.insert cacheKey best updatedMemo)
+
+solveRegion : Region -> Int
+solveRegion region =
+    region
+        |> distanceMatrix
+        |> assignmentCost
+
+solveRegions : String -> List Int
+solveRegions input =
+    input
+        |> parseRegions
+        |> List.map (\lines -> solveRegion (parseRegion lines))
+
+solve : String -> Int
+solve input =
+    input
+        |> solveRegions
+        |> List.foldl (*) 1
+
+targetPos : Region -> Int -> Dir -> Maybe Int
+targetPos region pos dir =
+    let
+        r =
+            pos // 1000
+
+        c =
+            modBy 1000 pos
+
+        (dr, dc) =
+            delta dir
+
+        nr =
+            r + dr
+
+        nc =
+            c + dc
+    in
+    if nr < 0 || nr >= region.rows || nc < 0 || nc >= region.cols then
+        Nothing
+
+    else
+        Just (key nr nc)
+
+walkableAt : Region -> Int -> Bool
+walkableAt region pos =
+    case Dict.get pos region.cells of
+        Just tile ->
+            tile /= '#'
+
+        Nothing ->
+            False
+
+isGoalState : Dict Int Bool -> List Int -> Bool
+isGoalState shelters positions =
+    List.all (\pos -> Dict.member pos shelters) positions
+
+shelterDistances : Region -> Dict Int Int
+shelterDistances region =
+    let
+        start =
+            List.map (\pos -> (pos, 0)) region.shelters
+    in
+    distanceLoop region start (Dict.fromList start)
+
+distanceLoop : Region -> List (Int, Int) -> Dict Int Int -> Dict Int Int
+distanceLoop region queue dist =
+    case queue of
+        [] ->
+            dist
+
+        (pos, d) :: rest ->
+            let
+                r =
+                    pos // 1000
+
+                c =
+                    modBy 1000 pos
+
+                neighbor dir =
+                    let
+                        (dr, dc) =
+                            delta dir
+
+                        nr =
+                            r + dr
+
+                        nc =
+                            c + dc
+                    in
+                    if nr < 0 || nr >= region.rows || nc < 0 || nc >= region.cols then
+                        Nothing
+
+                    else
+                        let
+                            nk =
+                                key nr nc
+                        in
+                        if walkableAt region nk && not (Dict.member nk dist) then
+                            Just (nk, d + 1)
+
+                        else
+                            Nothing
+
+                next =
+                    List.filterMap neighbor allDirs
+
+                updated =
+                    List.foldl (\(nk, nd) acc -> Dict.insert nk nd acc) dist next
+            in
+            distanceLoop region (rest ++ next) updated
+
+type alias BNode =
+    { state : List Int
+    , g : Int
+    , f : Int
+    }
+
+neighborsTable : Region -> Dict Int (List Int)
+neighborsTable region =
+    region.cells
+        |> Dict.toList
+        |> List.filterMap
+            (\(pos, tile) ->
+                if tile == '#' then
+                    Nothing
+
+                else
+                    let
+                        targets =
+                            List.map
+                                (\dir ->
+                                    case targetPos region pos dir of
+                                        Just next ->
+                                            if walkableAt region next then
+                                                next
+
+                                            else
+                                                -1
+
+                                        Nothing ->
+                                            -1
+                                )
+                                allDirs
+                    in
+                    Just (pos, targets)
+            )
+        |> Dict.fromList
+
+moveIndependent : Dict Int (List Int) -> List Int -> Int -> List Int
+moveIndependent table positions dirIdx =
+    List.map
+        (\pos ->
+            let
+                target =
+                    Maybe.withDefault [] (Dict.get pos table)
+                        |> List.drop dirIdx
+                        |> List.head
+                        |> Maybe.withDefault (-1)
+            in
+            if target == -1 then
+                pos
+
+            else
+                target
+        )
+        positions
+
+type alias PairTab =
+    { i : Int
+    , j : Int
+    , dist : Dict (Int, Int) Int
+    }
+
+type alias Heur =
+    { hCost : Dict Int Int
+    , pairs : List PairTab
+    }
+
+nthInt : Int -> List Int -> Int
+nthInt n list =
+    list
+        |> List.drop n
+        |> List.head
+        |> Maybe.withDefault (-1)
+
+computeHeuristic : Heur -> List Int -> Int
+computeHeuristic heur state =
+    let
+        single =
+            List.foldl (\pos acc -> max acc (Maybe.withDefault 999999 (Dict.get pos heur.hCost))) 0 state
+
+        pairBound =
+            List.foldl (\pt acc -> max acc (Maybe.withDefault 0 (Dict.get (nthInt pt.i state, nthInt pt.j state) pt.dist))) 0 heur.pairs
+    in
+    max single pairBound
+
+predsFor : Region -> Int -> Int -> List Int
+predsFor region a cmd =
+    let
+        dir =
+            allDirs
+                |> List.drop cmd
+                |> List.head
+                |> Maybe.withDefault Up
+
+        (dr, dc) =
+            delta dir
+
+        r =
+            a // 1000
+
+        c =
+            modBy 1000 a
+
+        pr =
+            r - dr
+
+        pc =
+            c - dc
+
+        p =
+            key pr pc
+
+        pOk =
+            pr >= 0 && pr < region.rows && pc >= 0 && pc < region.cols && walkableAt region p
+
+        nr =
+            r + dr
+
+        nc =
+            c + dc
+
+        nWalk =
+            nr >= 0 && nr < region.rows && nc >= 0 && nc < region.cols && walkableAt region (key nr nc)
+    in
+    (if pOk then
+        [ p ]
+
+    else
+        []) ++ (if not nWalk then
+                   [ a ]
+
+               else
+                   [])
+
+shelterFor : Region -> Int -> Int
+shelterFor region robotStart =
+    let
+        reachable =
+            bfs region robotStart
+    in
+    region.shelters
+        |> List.filter (\s -> Dict.member s reachable)
+        |> List.head
+        |> Maybe.withDefault robotStart
+
+expandPair : Region -> (Int, Int) -> Int -> (Dict (Int, Int) Int, List (Int, Int)) -> (Dict (Int, Int) Int, List (Int, Int))
+expandPair region state d acc =
+    let
+        (a, b) =
+            state
+
+        stepCmd cmd innerAcc =
+            let
+                ps =
+                    predsFor region a cmd
+
+                qs =
+                    predsFor region b cmd
+
+                stepP p innerDist =
+                    List.foldl
+                        (\q (distAcc, nextAcc) ->
+                            let
+                                pq =
+                                    (p, q)
+                            in
+                            if Dict.member pq distAcc then
+                                (distAcc, nextAcc)
+
+                            else
+                                (Dict.insert pq d distAcc, pq :: nextAcc)
+                        )
+                        innerDist
+                        qs
+            in
+            List.foldl stepP innerAcc ps
+    in
+    List.foldl stepCmd acc [ 0, 1, 2, 3 ]
+
+levelBFS : Region -> List (Int, Int) -> Dict (Int, Int) Int -> Int -> Dict (Int, Int) Int
+levelBFS region current dist d =
+    if List.isEmpty current then
+        dist
+
+    else
+        let
+            (dist2, next) =
+                List.foldl (\state inner -> expandPair region state d inner) (dist, []) current
+        in
+        levelBFS region (List.reverse next) dist2 (d + 1)
+
+pairDist : Region -> Int -> Int -> Dict (Int, Int) Int
+pairDist region startI startJ =
+    let
+        goal =
+            (shelterFor region startI, shelterFor region startJ)
+    in
+    levelBFS region [ goal ] (Dict.singleton goal 0) 1
+
+pairsFrom : Int -> List (Int, Int)
+pairsFrom n =
+    List.range 0 (n - 1)
+        |> List.concatMap (\i -> List.map (\j -> (i, j)) (List.range (i + 1) (n - 1)))
+
+pairTablesFor : Region -> List PairTab
+pairTablesFor region =
+    let
+        robots =
+            region.robots
+
+        n =
+            List.length robots
+
+        sizes =
+            List.map (\p -> Dict.size (bfs region p)) robots
+    in
+    List.filterMap
+        (\pair ->
+            let
+                (i, j) =
+                    pair
+
+                sizeI =
+                    nthInt i sizes
+
+                sizeJ =
+                    nthInt j sizes
+            in
+            if sizeI * sizeJ <= 20000 then
+                Just { i = i, j = j, dist = pairDist region (nthInt i robots) (nthInt j robots) }
+
+            else
+                Nothing
+        )
+        (pairsFrom n)
+
+heurFor : Region -> Heur
+heurFor region =
+    { hCost = shelterDistances region, pairs = pairTablesFor region }
+
+insertNode : Int -> BNode -> Dict Int (List BNode) -> Dict Int (List BNode)
+insertNode f node open =
+    let
+        bucket =
+            Maybe.withDefault [] (Dict.get f open)
+    in
+    Dict.insert f (node :: bucket) open
+
+popBucket : Dict Int (List BNode) -> Int -> Int -> Maybe (Int, BNode, Dict Int (List BNode))
+popBucket open f budget =
+    if budget <= 0 then
+        Nothing
+
+    else
+        case Dict.get f open of
+            Nothing ->
+                popBucket open (f + 1) (budget - 1)
+
+            Just [] ->
+                popBucket open (f + 1) (budget - 1)
+
+            Just (n :: rest) ->
+                Just (f, n, Dict.insert f rest open)
+
+broadcastSearch : Dict Int (List Int) -> Heur -> Dict Int Bool -> Dict (List Int) Int -> Dict Int (List BNode) -> Int -> Int -> (Int, Int)
+broadcastSearch table heur shelters gCost open currentF count =
+    if count > 8000000 then
+        (-2, count)
+
+    else
+        case popBucket open currentF 4000000 of
+            Nothing ->
+                (-1, count)
+
+            Just (f, node, openRest) ->
+                let
+                    stale =
+                        case Dict.get node.state gCost of
+                            Just bestG ->
+                                bestG < node.g
+
+                            Nothing ->
+                                False
+                in
+                if stale then
+                    broadcastSearch table heur shelters gCost openRest f (count + 1)
+
+                else if isGoalState shelters node.state then
+                    (node.g, count)
+
+                else
+                    let
+                        gNext =
+                            node.g + 1
+
+                        stepDir dir acc =
+                            let
+                                (gc, op) =
+                                    acc
+
+                                nextState =
+                                    moveIndependent table node.state dir
+
+                                fh =
+                                    gNext + computeHeuristic heur nextState
+                            in
+                            if nextState == node.state then
+                                acc
+
+                            else
+                                case Dict.get nextState gc of
+                                    Just prevG ->
+                                        if gNext < prevG then
+                                            (Dict.insert nextState gNext gc, insertNode fh { state = nextState, g = gNext, f = fh } op)
+
+                                        else
+                                            acc
+
+                                    Nothing ->
+                                        (Dict.insert nextState gNext gc, insertNode fh { state = nextState, g = gNext, f = fh } op)
+
+                        (gCostFinal, openFinal) =
+                            List.foldl stepDir (gCost, openRest) [ 0, 1, 2, 3 ]
+                    in
+                    broadcastSearch table heur shelters gCostFinal openFinal f (count + 1)
+
+solveRegionBroadcast : Region -> Int
+solveRegionBroadcast region =
+    let
+        table =
+            neighborsTable region
+
+        heur =
+            heurFor region
+
+        shelters =
+            Dict.fromList (List.map (\pos -> (pos, True)) region.shelters)
+
+        start =
+            region.robots
+
+        startF =
+            computeHeuristic heur start
+
+        (result, _) =
+            broadcastSearch table heur shelters (Dict.singleton start 0) (Dict.singleton startF [ { state = start, g = 0, f = startF } ]) startF 0
+    in
+    result
+
+solveRegionsBroadcast : String -> List Int
+solveRegionsBroadcast input =
+    input
+        |> parseRegions
+        |> List.map (\lines -> solveRegionBroadcast (parseRegion lines))
+
+solveBroadcast : String -> Int
+solveBroadcast input =
+    input
+        |> solveRegionsBroadcast
+        |> List.foldl (*) 1
+
+exampleInput : String
+exampleInput =
+    """###################
+#@#...#@....#@....#
+#.#.#.#.###.#.#####
+#...#.#.#.#.#.#...#
+#.#####.#.#.#.#.#.#
+#....S#...#S#...#S#
+###################
+
+#########################
+#@..#.#@....#@..#.#@....#
+#.###.#.#####.#.#.#####.#
+#.....#.#...#.#.#.#.#...#
+#####.#.#.###.###.#.#.###
+#....S#....S#....S#....S#
+#########################
+
+#########################
+#@..#...#@....#.#@......#
+#.#.#.#.#.#####.#.#.#####
+#.#...#.#.#.....#.#.....#
+#.#######.#.###.#.#####.#
+#...#...#.#...#.#.#...#.#
+#.#.#.###.###.#.#.###.#.#
+#.#....S#.....#S#...#..S#
+#########################"""
+
+exampleRegionCosts : List Int
+exampleRegionCosts =
+    solveRegions exampleInput
+
+exampleResult : (Int, Int, Bool)
+exampleResult =
+    let
+        expected =
+            28
+
+        actual =
+            Maybe.withDefault 0 (List.head exampleRegionCosts)
+    in
+    (expected, actual, actual == expected)
+
+exampleResult2 : (Int, Int, Bool)
+exampleResult2 =
+    let
+        expected =
+            36
+
+        actual =
+            exampleRegionCosts
+                |> List.drop 1
+                |> List.head
+                |> Maybe.withDefault 0
+    in
+    (expected, actual, actual == expected)
+
+exampleResult3 : (Int, Int, Bool)
+exampleResult3 =
+    let
+        expected =
+            48
+
+        actual =
+            exampleRegionCosts
+                |> List.drop 2
+                |> List.head
+                |> Maybe.withDefault 0
+    in
+    (expected, actual, actual == expected)
+
+fullExampleResult : (Int, Int, Bool)
+fullExampleResult =
+    let
+        expected =
+            48384
+
+        actual =
+            solve exampleInput
+    in
+    (expected, actual, actual == expected)
+
+part1 : Int
+part1 =
+    let
+        _ =
+            Debug.inspect "DAY10 EXAMPLE (expected, actual, ok)" exampleResult
+
+        _ =
+            Debug.inspect "DAY10 EXAMPLE2 (expected, actual, ok)" exampleResult2
+
+        _ =
+            Debug.inspect "DAY10 EXAMPLE3 (expected, actual, ok)" exampleResult3
+
+        _ =
+            Debug.inspect "DAY10 FULL EXAMPLE (expected, actual, ok)" fullExampleResult
+    in
+    Debug.inspect "DAY10 P1" (solve part1Input)
+
+exampleBroadcastCosts : List Int
+exampleBroadcastCosts =
+    solveRegionsBroadcast exampleInput
+
+broadcastExampleResult : (Int, Int, Bool)
+broadcastExampleResult =
+    let
+        expected =
+            21
+
+        actual =
+            Maybe.withDefault 0 (List.head exampleBroadcastCosts)
+    in
+    (expected, actual, actual == expected)
+
+broadcastExampleResult2 : (Int, Int, Bool)
+broadcastExampleResult2 =
+    let
+        expected =
+            16
+
+        actual =
+            exampleBroadcastCosts
+                |> List.drop 1
+                |> List.head
+                |> Maybe.withDefault 0
+    in
+    (expected, actual, actual == expected)
+
+broadcastExampleResult3 : (Int, Int, Bool)
+broadcastExampleResult3 =
+    let
+        expected =
+            34
+
+        actual =
+            exampleBroadcastCosts
+                |> List.drop 2
+                |> List.head
+                |> Maybe.withDefault 0
+    in
+    (expected, actual, actual == expected)
+
+fullBroadcastExampleResult : (Int, Int, Bool)
+fullBroadcastExampleResult =
+    let
+        expected =
+            11424
+
+        actual =
+            solveBroadcast exampleInput
+    in
+    (expected, actual, actual == expected)
+
+part2 : Int
+part2 =
+    let
+        _ =
+            Debug.inspect "DAY10 BROADCAST EXAMPLE (expected, actual, ok)" broadcastExampleResult
+
+        _ =
+            Debug.inspect "DAY10 BROADCAST EXAMPLE2 (expected, actual, ok)" broadcastExampleResult2
+
+        _ =
+            Debug.inspect "DAY10 BROADCAST EXAMPLE3 (expected, actual, ok)" broadcastExampleResult3
+
+        _ =
+            Debug.inspect "DAY10 BROADCAST FULL EXAMPLE (expected, actual, ok)" fullBroadcastExampleResult
+    in
+    Debug.inspect "DAY10 P2" (solveBroadcast part1Input)
+
+part1Input : String
+part1Input =
+    Day10Input.input
